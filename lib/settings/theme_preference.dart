@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -28,6 +29,8 @@ class ThemePreference extends ValueNotifier<ThemeMode> {
 }
 
 ThemeData appTheme(Brightness brightness) {
+  // On iOS, Flutter's long-press feedback plays a click over the music.
+  final enableFeedback = defaultTargetPlatform != TargetPlatform.iOS;
   final colors = ColorScheme.fromSeed(
     seedColor: const Color(0xff527977),
     brightness: brightness,
@@ -39,6 +42,8 @@ ThemeData appTheme(Brightness brightness) {
   return ThemeData(
     colorScheme: colors,
     scaffoldBackgroundColor: colors.surface,
+    tooltipTheme: TooltipThemeData(enableFeedback: enableFeedback),
+    listTileTheme: ListTileThemeData(enableFeedback: enableFeedback),
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: colors.surfaceContainerLow,
     ),

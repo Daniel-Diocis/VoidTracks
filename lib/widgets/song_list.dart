@@ -73,7 +73,7 @@ class _SongListState extends State<SongList> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         onLongPress: () => widget.onSongMenu(song),
-                        onTap: () => widget.onSelect(visible, song),
+                        onTap: () => widget.onSelect(widget.songs, song),
                         trailing: IconButton(
                           tooltip: 'Opzioni brano',
                           icon: const Icon(Icons.more_vert),
