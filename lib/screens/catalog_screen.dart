@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../models/song.dart';
 import '../data/downloads.dart';
 import '../widgets/song_list.dart';
+import '../settings/library_view.dart';
 
 class CatalogScreen extends StatefulWidget {
   const CatalogScreen({
@@ -57,18 +58,21 @@ class _CatalogScreenState extends State<CatalogScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('VoidTracks'),
+      title: Text(
+        LibraryLayout.of(context)?.sidebar == true ? 'Catalogo' : 'VoidTracks',
+      ),
       actions: [
         IconButton(
           tooltip: 'Aggiorna catalogo',
           onPressed: _loading ? null : _refresh,
           icon: const Icon(Icons.refresh),
         ),
-        IconButton(
-          tooltip: 'Impostazioni',
-          icon: const Icon(Icons.settings_outlined),
-          onPressed: widget.onOpenSettings,
-        ),
+        if (LibraryLayout.of(context)?.sidebar != true)
+          IconButton(
+            tooltip: 'Impostazioni',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: widget.onOpenSettings,
+          ),
       ],
     ),
     body: Column(

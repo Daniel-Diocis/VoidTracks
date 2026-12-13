@@ -5,10 +5,12 @@ import '../data/playlists.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../playback/playback.dart';
+import '../playback/queue_entry.dart';
 import 'artwork.dart';
+import 'player_controls.dart';
 import 'playlist_dialogs.dart';
 
-enum _Action { next, enqueue, save }
+enum _Action { next, save }
 
 Future<void> showSongMenu(
   BuildContext context,
@@ -27,6 +29,7 @@ Future<void> showSongMenu(
     builder:
         (_) => _SongMenu(
           song: song,
+          playback: playback,
           playlists: playlists,
           library: library,
           downloads: downloads,
@@ -38,18 +41,13 @@ Future<void> showSongMenu(
     await addSongToPlaylist(context, song, playlists, library);
     return;
   }
-  final next = action == _Action.next;
-  final added = await playback.enqueue(song, next: next);
+  final added = await playback.playNext(song);
   if (!context.mounted || !added) return;
   ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
     ..showSnackBar(
       SnackBar(
-        content: Text(
-          next
-              ? 'Prossimo brano: ${song.title}'
-              : '«${song.title}» aggiunto alla coda',
-        ),
+        content: Text('Prossimo brano: ${song.title}'),
         duration: const Duration(seconds: 2),
       ),
     );
@@ -58,12 +56,14 @@ Future<void> showSongMenu(
 class _SongMenu extends StatefulWidget {
   const _SongMenu({
     required this.song,
+    required this.playback,
     required this.playlists,
     required this.library,
     required this.downloads,
     required this.cloudSong,
   });
   final Song song;
+  final Playback playback;
   final Song? cloudSong;
   final Playlists playlists;
   final PlaylistLibrary library;
@@ -148,16 +148,18 @@ class _SongMenuState extends State<_SongMenu> {
               ),
             ),
             const Divider(),
-            ListTile(
-              leading: const Icon(Icons.playlist_play),
-              title: const Text('Riproduci dopo'),
-              onTap: () => Navigator.pop(context, _Action.next),
-            ),
-            ListTile(
-              leading: const Icon(Icons.add_to_queue),
-              title: const Text('Aggiungi alla coda'),
-              onTap: () => Navigator.pop(context, _Action.enqueue),
-            ),
+            CurrentItem(widget.playback, (current) {
+              final playing =
+                  current is QueueEntry &&
+                  current.song.libraryId == song.libraryId;
+              return ListTile(
+                enabled: !playing,
+                leading: const Icon(Icons.playlist_play),
+                title: const Text('Riproduci dopo'),
+                onTap:
+                    playing ? null : () => Navigator.pop(context, _Action.next),
+              );
+            }),
             ListTile(
               leading: const Icon(Icons.playlist_add),
               title: const Text('Salva in una playlist'),

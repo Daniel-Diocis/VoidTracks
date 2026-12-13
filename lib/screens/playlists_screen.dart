@@ -4,6 +4,8 @@ import '../data/playlists.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
 import '../widgets/artwork.dart';
+import '../settings/library_view.dart';
+import '../widgets/library_grid.dart';
 import '../widgets/playlist_cover.dart';
 import '../widgets/swipe_remove.dart';
 import '../widgets/playlist_dialogs.dart';
@@ -16,6 +18,10 @@ class PlaylistsScreen extends StatefulWidget {
     required this.onSelect,
     required this.onSongMenu,
     required this.active,
+    required this.snapshot,
+    required this.opened,
+    required this.onOpen,
+    required this.onCreate,
     this.currentId,
   });
   final Playlists store;
@@ -23,6 +29,10 @@ class PlaylistsScreen extends StatefulWidget {
   final void Function(List<Song>, Song, String) onSelect;
   final ValueChanged<Song> onSongMenu;
   final bool active;
+  final AsyncSnapshot<List<Playlist>> snapshot;
+  final int? opened;
+  final ValueChanged<int?> onOpen;
+  final VoidCallback onCreate;
   final String? currentId;
 
   @override
@@ -30,18 +40,6 @@ class PlaylistsScreen extends StatefulWidget {
 }
 
 class _PlaylistsScreenState extends State<PlaylistsScreen> {
-  late final _playlists = widget.store.watch();
-  int? _opened;
-
-  Future<void> _create() async {
-    final name = await playlistName(context);
-    if (name == null || !mounted) return;
-    await editPlaylist(context, () async {
-      final id = await widget.store.create(name);
-      if (mounted) setState(() => _opened = id);
-    });
-  }
-
   Future<void> _menu(Playlist playlist, String action) async {
     if (action == 'cover') {
       final bytes = await Navigator.push<List<int>>(
@@ -109,124 +107,211 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => StreamBuilder<List<Playlist>>(
-    stream: _playlists,
-    builder: (_, snapshot) {
-      final playlists = snapshot.data ?? [];
-      final playlist = playlists.where((p) => p.id == _opened).firstOrNull;
-      if (playlist != null) {
-        return PopScope(
-          canPop: !widget.active,
-          onPopInvokedWithResult: (didPop, _) {
-            if (!didPop && widget.active) setState(() => _opened = null);
-          },
-          child: Scaffold(
-            appBar: AppBar(
-              leading: BackButton(
-                onPressed: () => setState(() => _opened = null),
+  Widget build(BuildContext context) {
+    final snapshot = widget.snapshot;
+    final layout = LibraryLayout.of(context);
+    final grid = layout?.view == LibraryView.grid;
+    final playlists = snapshot.data ?? [];
+    final playlist = playlists.where((p) => p.id == widget.opened).firstOrNull;
+    if (playlist != null) {
+      return PopScope(
+        canPop: !widget.active,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && widget.active) widget.onOpen(null);
+        },
+        child: Scaffold(
+          appBar: AppBar(
+            leading: BackButton(onPressed: () => widget.onOpen(null)),
+            title: Text(
+              playlist.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            actions: [
+              if (layout?.view != null) const ViewSwitch(),
+              IconButton(
+                tooltip: 'Aggiungi brani',
+                icon: const Icon(Icons.playlist_add),
+                onPressed: () => _pick(playlist),
               ),
-              title: Text(playlist.name),
-              actions: [
-                IconButton(
-                  tooltip: 'Aggiungi brani',
-                  icon: const Icon(Icons.playlist_add),
-                  onPressed: () => _pick(playlist),
-                ),
-              ],
-            ),
-            body:
-                playlist.entries.isEmpty
-                    ? Center(
-                      child: OutlinedButton.icon(
-                        onPressed: () => _pick(playlist),
-                        icon: const Icon(Icons.add),
-                        label: const Text('Aggiungi i primi brani'),
-                      ),
-                    )
-                    : _tracks(playlist),
+            ],
           ),
-        );
-      }
-      return Scaffold(
-        appBar: AppBar(
-          title: const Text('Playlist'),
-          actions: [
-            IconButton(
-              tooltip: 'Nuova playlist',
-              icon: const Icon(Icons.add),
-              onPressed: _create,
-            ),
-          ],
+          body:
+              playlist.entries.isEmpty
+                  ? Center(
+                    child: OutlinedButton.icon(
+                      onPressed: () => _pick(playlist),
+                      icon: const Icon(Icons.add),
+                      label: const Text('Aggiungi i primi brani'),
+                    ),
+                  )
+                  : _tracks(playlist),
         ),
-        body:
-            snapshot.hasError
-                ? const Center(child: Text('Playlist non disponibili'))
-                : !snapshot.hasData
-                ? const Center(child: CircularProgressIndicator())
-                : playlists.isEmpty
-                ? Center(
-                  child: OutlinedButton.icon(
-                    onPressed: _create,
-                    icon: const Icon(Icons.playlist_add),
-                    label: const Text('Crea la prima playlist'),
-                  ),
-                )
-                : ListView.builder(
-                  itemCount: playlists.length,
-                  itemBuilder: (_, i) {
-                    final p = playlists[i];
-                    return ListTile(
-                      leading: PlaylistCover(p),
-                      title: Text(p.name),
-                      subtitle: Text(
-                        p.entries.length == 1
-                            ? '1 brano'
-                            : '${p.entries.length} brani',
-                      ),
-                      onTap: () => setState(() => _opened = p.id),
-                      trailing: PopupMenuButton<String>(
-                        tooltip: 'Opzioni playlist',
-                        onSelected: (action) => _menu(p, action),
-                        itemBuilder:
-                            (_) => [
-                              const PopupMenuItem(
-                                value: 'cover',
-                                child: Text('Scegli copertina'),
-                              ),
-                              if (!p.isFavorites)
-                                const PopupMenuItem(
-                                  value: 'rename',
-                                  child: Text('Rinomina'),
-                                ),
-                              if (!p.isFavorites)
-                                const PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Elimina'),
-                                ),
-                            ],
-                      ),
-                    );
-                  },
-                ),
       );
-    },
-  );
+    }
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Playlist'),
+        actions: [
+          if (layout?.view != null) const ViewSwitch(),
+          IconButton(
+            tooltip: 'Nuova playlist',
+            icon: const Icon(Icons.add),
+            onPressed: widget.onCreate,
+          ),
+        ],
+      ),
+      body:
+          snapshot.hasError
+              ? const Center(child: Text('Playlist non disponibili'))
+              : !snapshot.hasData
+              ? const Center(child: CircularProgressIndicator())
+              : playlists.isEmpty
+              ? Center(
+                child: OutlinedButton.icon(
+                  onPressed: widget.onCreate,
+                  icon: const Icon(Icons.playlist_add),
+                  label: const Text('Crea la prima playlist'),
+                ),
+              )
+              : grid
+              ? LibraryGrid(
+                count: playlists.length,
+                builder: (_, i, size) => _playlist(playlists[i], size: size),
+              )
+              : ListView.builder(
+                itemCount: playlists.length,
+                itemBuilder: (_, i) => _playlist(playlists[i]),
+              ),
+    );
+  }
+
+  Widget _playlist(Playlist p, {double? size}) {
+    final subtitle =
+        p.entries.length == 1 ? '1 brano' : '${p.entries.length} brani';
+    void open() => widget.onOpen(p.id);
+    final options = PopupMenuButton<String>(
+      tooltip: 'Opzioni playlist',
+      onSelected: (action) => _menu(p, action),
+      itemBuilder:
+          (_) => [
+            const PopupMenuItem(
+              value: 'cover',
+              child: Text('Scegli copertina'),
+            ),
+            if (!p.isFavorites)
+              const PopupMenuItem(value: 'rename', child: Text('Rinomina')),
+            if (!p.isFavorites)
+              const PopupMenuItem(value: 'delete', child: Text('Elimina')),
+          ],
+    );
+    if (size != null) {
+      return LibraryCard(
+        cover: PlaylistCover(p, size: size),
+        title: p.name,
+        subtitle: subtitle,
+        onTap: open,
+        trailing: options,
+      );
+    }
+    return ListTile(
+      leading: PlaylistCover(p),
+      title: Text(p.name),
+      subtitle: Text(subtitle),
+      onTap: open,
+      trailing: options,
+    );
+  }
 
   Widget _tracks(Playlist playlist) {
     final entries = playlist.entries;
     final library = widget.library;
     final queue =
         entries.map((e) => library.find(e.songId)).whereType<Song>().toList();
+    void move(int from, int to) {
+      final before = to == entries.length ? null : entries[to].songId;
+      editPlaylist(
+        context,
+        () => widget.store.move(playlist.id, entries[from].songId, before),
+      );
+    }
+
+    if (LibraryLayout.of(context)?.view == LibraryView.grid) {
+      return LibraryGrid(
+        count: entries.length,
+        builder: (_, i, size) {
+          final entry = entries[i];
+          final song = library.find(entry.songId);
+          return SwipeRemove(
+            key: ValueKey(entry.songId),
+            label: 'Rimuovi dalla playlist',
+            onRemove:
+                () => editPlaylist(
+                  context,
+                  () => widget.store.remove(playlist.id, entry.songId),
+                ),
+            child: DragTarget<PlaylistEntry>(
+              onWillAcceptWithDetails:
+                  (d) => d.data != entry && entries.contains(d.data),
+              onAcceptWithDetails: (d) {
+                final from = entries.indexOf(d.data);
+                if (from >= 0) move(from, i > from ? i + 1 : i);
+              },
+              builder:
+                  (_, candidates, __) => LibraryCard(
+                    cover: Artwork(song?.cover, size: size),
+                    title: song?.title ?? entry.title,
+                    subtitle:
+                        song?.artist ?? '${entry.artist} · Non disponibile',
+                    selected:
+                        candidates.isNotEmpty ||
+                        song != null && song.id == widget.currentId,
+                    onTap:
+                        song == null
+                            ? null
+                            : () => widget.onSelect(queue, song, playlist.name),
+                    onMenu: song == null ? null : () => widget.onSongMenu(song),
+                    trailing:
+                        song == null
+                            ? const SizedBox.shrink()
+                            : IconButton(
+                              tooltip: 'Opzioni brano',
+                              icon: const Icon(Icons.more_horiz),
+                              onPressed: () => widget.onSongMenu(song),
+                            ),
+                    overlay: Draggable<PlaylistEntry>(
+                      data: entry,
+                      feedback: Material(
+                        color: Colors.transparent,
+                        elevation: 5,
+                        child: Artwork(song?.cover, size: 72),
+                      ),
+                      child: const Tooltip(
+                        message: 'Trascina per riordinare',
+                        child: Material(
+                          shape: CircleBorder(),
+                          color: Colors.black54,
+                          child: SizedBox.square(
+                            dimension: 44,
+                            child: Icon(
+                              Icons.menu,
+                              color: Colors.white,
+                              size: 20,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+            ),
+          );
+        },
+      );
+    }
     return ReorderableListView.builder(
       itemCount: entries.length,
       buildDefaultDragHandles: false,
-      onReorder: (from, to) {
-        final before = to == entries.length ? null : entries[to].songId;
-        editPlaylist(
-          context,
-          () => widget.store.move(playlist.id, entries[from].songId, before),
-        );
-      },
+      onReorder: move,
       itemBuilder: (_, i) {
         final entry = entries[i];
         final song = library.find(entry.songId);

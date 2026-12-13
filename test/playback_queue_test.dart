@@ -75,6 +75,9 @@ class _Audio extends Fake implements AudioPlayer {
   Future<void> seekToNext() =>
       seek(Duration.zero, index: (currentIndex! + 1) % source.length);
   @override
+  Future<void> seekToPrevious() =>
+      seek(Duration.zero, index: (currentIndex! - 1) % source.length);
+  @override
   Future<void> play() async => playing = true;
   @override
   Future<void> pause() async => playing = false;
@@ -85,17 +88,12 @@ class _Audio extends Fake implements AudioPlayer {
 class _PanelPlayback extends Fake implements Playback {
   @override
   final player = _Audio();
-  @override
-  String get origin => 'dai Download';
-  bool cleared = false;
   final moves = <(String, String)>[];
   @override
   Future<void> moveUpcoming(QueueEntry entry, QueueEntry target) async {
     moves.add((entry.title, target.title));
   }
 
-  @override
-  Future<void> clearAdded() async => cleared = true;
   @override
   Future<void> skipToNext() async {}
   @override
@@ -105,7 +103,8 @@ class _PanelPlayback extends Fake implements Playback {
 }
 
 Song _song(String title, {bool local = false}) => Song(
-  id: title,
+  id: local ? 'local:$title' : title,
+  remoteId: local ? title : null,
   title: title,
   artist: 'Artista',
   album: '',
@@ -126,52 +125,100 @@ void main() {
   }
 
   test(
-    'Le aggiunte vengono consumate una sola volta e riparte la playlist',
+    'Riproduci dopo sposta o inserisce in testa senza riavviare il player',
     () async {
       await prepare();
       addTearDown(playback.dispose);
       await playback.select(songs, songs.first, from: 'da «Viaggio»');
+      final original = audio.entries.last;
       audio.position = const Duration(seconds: 45);
       await playback.pause();
       await Future.wait([
-        playback.enqueue(_song('X'), next: false),
-        playback.enqueue(_song('Y'), next: false),
-        playback.enqueue(_song('Z'), next: true),
+        playback.playNext(_song('X')),
+        playback.playNext(songs.last),
+        playback.playNext(_song('Y')),
+        playback.playNext(_song('Y')),
       ]);
-      expect(audio.titles, ['A', 'Z', 'X', 'Y', 'B', 'C']);
+      expect(audio.titles, ['A', 'Y', 'C', 'X', 'B']);
+      expect(audio.entries[2], same(original));
       expect(audio.playing, isFalse);
       expect(audio.position.inSeconds, 45);
-      await playback.play();
-      for (final name in ['Z', 'X', 'Y', 'B']) {
-        await audio.seekToNext();
-        expect(audio.entries[audio.currentIndex!].title, name);
+      expect(audio.loads, 1);
+      expect(songs.map((s) => s.title), ['A', 'B', 'C']);
+    },
+  );
+
+  test(
+    'Avanzamento automatico e comandi avanti e indietro seguono la stessa sequenza',
+    () async {
+      await prepare();
+      addTearDown(playback.dispose);
+      await playback.select(songs, songs.first);
+      await playback.playNext(_song('X'));
+      await playback.playNext(songs.last);
+      await audio.seekToNext();
+      await audio.seekToNext();
+      await playback.skipToNext();
+      expect(audio.entries[audio.currentIndex!].title, 'B');
+      for (final title in ['X', 'C', 'A', 'B']) {
+        await playback.skipToPrevious();
+        expect(audio.entries[audio.currentIndex!].title, title);
       }
-      await playback.pause();
-      expect(audio.titles, ['A', 'B', 'C']);
-      expect(playback.origin, 'da «Viaggio»');
+      await playback.skipToNext();
+      await playback.skipToNext();
+      expect(audio.entries[audio.currentIndex!].title, 'C');
+      expect(audio.titles, ['A', 'C', 'X', 'B']);
       expect(audio.loads, 1);
     },
   );
 
   test(
-    'Riordino, rimozione e svuota distinguono le copie dello stesso brano',
+    'Niente duplicati tra download, catalogo, brano attuale e brani già passati',
+    () async {
+      await prepare();
+      addTearDown(playback.dispose);
+      final offline = _song('A', local: true);
+      await playback.select([...songs, offline], songs[1]);
+      expect(audio.titles, ['A', 'B', 'C']);
+      expect(await playback.playNext(_song('B', local: true)), isFalse);
+      audio.position = const Duration(seconds: 15);
+      await playback.playNext(offline);
+      await playback.playNext(songs.first);
+      expect(audio.titles, ['B', 'A', 'C']);
+      expect(audio.currentIndex, 0);
+      expect(audio.position.inSeconds, 15);
+      await playback.playNext(_song('C', local: true));
+      expect(audio.titles, ['B', 'C', 'A']);
+      expect(audio.loads, 1);
+      await playback.select(
+        [offline, songs[1], songs[2]],
+        songs[2],
+        from: 'dai Download',
+      );
+      await playback.playNext(songs.first);
+      expect(audio.titles, ['B', 'C', 'A']);
+      expect(audio.entries.last.song, same(offline));
+      expect(audio.currentIndex, 1);
+    },
+  );
+
+  test(
+    'Riordino libero, rimozione e salto non cambiano la playlist salvata',
     () async {
       await prepare();
       addTearDown(playback.dispose);
       await playback.select(songs, songs.first);
-      await playback.enqueue(songs.last, next: false);
-      await playback.enqueue(songs.last, next: false);
-      final second = audio.entries[2];
-      await playback.moveUpcoming(second, audio.entries[1]);
-      expect(audio.entries[1], same(second));
-      await playback.removeUpcoming(second);
-      await playback.removeUpcoming(second);
-      expect(audio.titles, ['A', 'C', 'B', 'C']);
-      await playback.moveUpcoming(audio.entries.last, audio.entries[2]);
-      await playback.clearAdded();
-      expect(audio.titles, ['A', 'C', 'B']);
+      await playback.playNext(_song('X'));
+      final extra = audio.entries[1];
+      await playback.moveUpcoming(extra, audio.entries.last);
+      expect(audio.titles, ['A', 'B', 'C', 'X']);
+      await playback.removeUpcoming(audio.entries[1]);
+      await playback.playUpcoming(extra);
+      await playback.removeUpcoming(extra);
+      expect(audio.titles, ['A', 'C', 'X']);
+      await playback.skipToPrevious();
+      expect(audio.entries[audio.currentIndex!].title, 'C');
       expect(songs.map((s) => s.title), ['A', 'B', 'C']);
-      expect(audio.loads, 1);
     },
   );
 
@@ -181,49 +228,33 @@ void main() {
       await prepare();
       addTearDown(playback.dispose);
       await playback.select(songs, songs.last);
-      await playback.enqueue(_song('Offline', local: true), next: true);
-      await playback.enqueue(_song('X'), next: false);
+      await playback.playNext(_song('Offline', local: true));
+      await playback.playNext(_song('X'));
       await playback.refreshDownloads([]);
       expect(audio.titles, ['A', 'B', 'C', 'X']);
       await playback.skipToNext();
       expect(audio.currentIndex, 3);
       await playback.skipToNext();
-      await playback.pause();
       expect(audio.currentIndex, 0);
-      expect(audio.titles, ['A', 'B', 'C']);
+      expect(audio.titles, ['A', 'B', 'C', 'X']);
     },
   );
 
   test(
-    'Precedente mantiene le richieste anche tornando a fine catalogo',
+    'Una selezione da una nuova raccolta apre la sua coda completa',
     () async {
       await prepare();
       addTearDown(playback.dispose);
+      expect(await playback.playNext(songs.first), isTrue);
+      expect(audio.playing, isFalse);
+      await playback.playNext(_song('X'));
+      expect(audio.titles, ['A', 'X']);
       await playback.select(songs, songs[1]);
-      await playback.enqueue(_song('X'), next: true);
-      await playback.skipToPrevious();
-      expect(audio.currentIndex, 0);
-      expect(audio.titles, ['A', 'X', 'B', 'C']);
-      await playback.skipToPrevious();
-      expect(audio.currentIndex, 2);
-      expect(audio.titles, ['A', 'B', 'C', 'X']);
-      await playback.skipToNext();
-      expect(audio.entries[audio.currentIndex!].title, 'X');
+      expect(audio.titles, ['A', 'B', 'C']);
+      expect(audio.loopMode, LoopMode.all);
+      expect(audio.playing, isTrue);
     },
   );
-
-  test('La coda può iniziare senza un brano in riproduzione', () async {
-    await prepare();
-    addTearDown(playback.dispose);
-    expect(await playback.enqueue(songs.first, next: false), isTrue);
-    expect(audio.playing, isFalse);
-    expect(audio.loopMode, LoopMode.off);
-    await playback.enqueue(_song('X'), next: false);
-    await playback.select(songs, songs[1]);
-    expect(audio.titles, ['A', 'B', 'X', 'C']);
-    expect(audio.loopMode, LoopMode.all);
-    expect(audio.playing, isTrue);
-  });
 
   for (final width in [360.0, 900.0]) {
     testWidgets(
@@ -236,8 +267,8 @@ void main() {
           ConcatenatingAudioSource(
             children: [
               QueueEntry(songs.first).source(),
-              QueueEntry(_song('X'), manual: true).source(),
-              QueueEntry(_song('Y'), manual: true).source(),
+              QueueEntry(_song('X')).source(),
+              QueueEntry(_song('Y')).source(),
               for (final song in songs.skip(1)) QueueEntry(song).source(),
             ],
           ),
@@ -254,11 +285,13 @@ void main() {
         );
         await tester.tap(find.byTooltip('Apri coda'));
         await tester.pumpAndSettle();
-        expect(find.text('Aggiunti da te'), findsOneWidget);
-        expect(find.text('A seguire dai Download'), findsOneWidget);
+        expect(find.text('Aggiunti da te'), findsNothing);
+        expect(find.text('Svuota'), findsNothing);
+        expect(find.byType(SliverReorderableList), findsOneWidget);
+        expect(find.text('A seguire'), findsOneWidget);
         expect(find.text('X'), findsOneWidget);
         expect(find.byIcon(Icons.menu), findsNWidgets(4));
-        for (final index in [0, 2]) {
+        for (final index in [0, 1, 2]) {
           final handle = find.byIcon(Icons.menu).at(index);
           final start = tester.getCenter(handle);
           final rowHeight =
@@ -271,10 +304,7 @@ void main() {
           await drag.up();
           await tester.pumpAndSettle();
         }
-        expect(controls.moves, [('X', 'Y'), ('B', 'C')]);
-        await tester.tap(find.text('Svuota'));
-        await tester.pumpAndSettle();
-        expect(controls.cleared, isTrue);
+        expect(controls.moves, [('X', 'Y'), ('Y', 'B'), ('B', 'C')]);
         await tester.tap(find.byType(CloseButton));
         await tester.pumpAndSettle();
         expect(find.text('Coda'), findsNothing);

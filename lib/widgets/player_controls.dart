@@ -22,7 +22,13 @@ class CurrentItem extends StatelessWidget {
 }
 
 class PlayerButtons extends StatelessWidget {
-  const PlayerButtons(this.playback, {super.key, this.expanded = false});
+  const PlayerButtons(
+    this.playback, {
+    super.key,
+    this.expanded = false,
+    this.desktop = false,
+  });
+  final bool desktop;
   final bool expanded;
   final Playback playback;
 
@@ -45,6 +51,13 @@ class PlayerButtons extends StatelessWidget {
           final icon = Icon(
             playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
           );
+          if (desktop) {
+            return IconButton.filled(
+              tooltip: tooltip,
+              icon: icon,
+              onPressed: playback.toggle,
+            );
+          }
           if (expanded) {
             return Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),

@@ -16,6 +16,7 @@ import 'models/playlist.dart';
 import 'models/track.dart';
 import 'playback/playback.dart';
 import 'settings/theme_preference.dart';
+import 'settings/library_view.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -50,13 +51,15 @@ Future<void> main() async {
     Uri.parse(dotenv.get('MUSIC_URL')),
     Uri.parse(dotenv.get('COVER_URL')),
   );
+  final preferences = await SharedPreferences.getInstance();
   runApp(
     VoidTracksApp(
       catalog: catalog,
       downloads: downloads,
       playlists: playlists,
       playback: playback,
-      themePreference: ThemePreference(await SharedPreferences.getInstance()),
+      themePreference: ThemePreference(preferences),
+      viewPreference: LibraryViewPreference(preferences),
     ),
   );
 }

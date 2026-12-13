@@ -3,9 +3,9 @@ import 'package:just_audio/just_audio.dart';
 
 import '../models/song.dart';
 
-/// Each occurrence has its own tag, even when a song is queued twice.
+/// Stable tag for a track while its position in the session changes.
 class QueueEntry extends MediaItem {
-  QueueEntry(this.song, {this.manual = false})
+  QueueEntry(this.song)
     : super(
         id: song.id,
         title: song.title,
@@ -15,7 +15,6 @@ class QueueEntry extends MediaItem {
       );
 
   final Song song;
-  final bool manual;
 
   AudioSource source() => AudioSource.uri(song.audio, tag: this);
 }

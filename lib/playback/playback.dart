@@ -12,8 +12,6 @@ class Playback extends BaseAudioHandler with SeekHandler {
   Stream<Object> get errors => _errors.stream;
   ConcatenatingAudioSource _playlist = ConcatenatingAudioSource(children: []);
   String _origin = 'dal Catalogo';
-  String get origin => _origin;
-  int _lastIndex = 0;
 
   QueueEntry _entry(int index) =>
       (_playlist[index] as IndexedAudioSource).tag as QueueEntry;
@@ -41,10 +39,7 @@ class Playback extends BaseAudioHandler with SeekHandler {
     );
     _subscriptions.add(
       player.playbackEventStream.listen(
-        (event) {
-          _publishEvent(event);
-          _trackAdvance(event.currentIndex);
-        },
+        _publishEvent,
         onError: (Object error) {
           _errors.add(error);
           playbackState.add(
@@ -141,27 +136,28 @@ class Playback extends BaseAudioHandler with SeekHandler {
     Song song, {
     String from = 'dal Catalogo',
   }) => _command(() async {
-    final index = songs.indexWhere((s) => s.id == song.id);
-    if (index < 0) return;
+    // A download and its catalog entry represent the same track.
+    final unique = <String, Song>{};
+    for (final candidate in songs) {
+      unique.putIfAbsent(candidate.libraryId, () => candidate);
+    }
+    if (!unique.containsKey(song.libraryId)) return;
+    unique[song.libraryId] = song;
+    final ordered = unique.values.toList();
+    final index = ordered.indexOf(song);
     final entries = _entries;
-    if (origin == from &&
+    if (_origin == from &&
         _index < entries.length &&
         _sameSong(entries[_index].song, song)) {
       await _toggle();
       return;
     }
-    if (origin == from &&
-        entries.length == songs.length &&
-        entries.indexed.every(
-          (e) => !e.$2.manual && _sameSong(e.$2.song, songs[e.$1]),
-        )) {
+    if (_origin == from &&
+        entries.length == ordered.length &&
+        entries.indexed.every((e) => _sameSong(e.$2.song, ordered[e.$1]))) {
       await player.seek(Duration.zero, index: index);
     } else {
-      final next = songs.map(QueueEntry.new).toList();
-      next.insertAll(
-        index + 1,
-        entries.skip(_index + 1).where((e) => e.manual),
-      );
+      final next = ordered.map(QueueEntry.new).toList();
       await _load(next, index, Duration.zero, from: from);
     }
     _play();
@@ -179,12 +175,11 @@ class Playback extends BaseAudioHandler with SeekHandler {
     final next = ConcatenatingAudioSource(
       children: entries.map((entry) => entry.source()).toList(),
     );
-    if (from.isEmpty != origin.isEmpty) {
+    if (from.isEmpty != _origin.isEmpty) {
       await player.setLoopMode(from.isEmpty ? LoopMode.off : LoopMode.all);
     }
     _origin = from;
     _playlist = next;
-    _lastIndex = index;
     try {
       await player.setAudioSource(
         next,
@@ -207,41 +202,52 @@ class Playback extends BaseAudioHandler with SeekHandler {
     try {
       await change();
     } catch (_) {
-      await _load(before, index, position, from: origin);
+      await _load(before, index, position, from: _origin);
       rethrow;
     }
   }
 
-  int _positionOf(QueueEntry entry) => _playlist.children.indexWhere(
-    (source) => identical((source as IndexedAudioSource).tag, entry),
-  );
-
-  int get _afterManual {
-    var end = _index + 1;
-    while (end < _playlist.length && _entry(end).manual) {
-      end++;
+  int _indexWhere(bool Function(QueueEntry) matches) {
+    for (var i = 0; i < _playlist.length; i++) {
+      if (matches(_entry(i))) return i;
     }
-    return end;
+    return -1;
   }
 
-  Future<bool> enqueue(Song song, {required bool next}) => _command(() async {
-    final entry = QueueEntry(song, manual: true);
-    if (_playlist.length == 0) {
-      await _load([entry], 0, Duration.zero, from: '');
-      return;
-    }
-    final at = next ? _index + 1 : _afterManual;
-    await _edit(() => _playlist.insert(at, entry.source()));
-  });
+  int _positionOf(QueueEntry entry) =>
+      _indexWhere((candidate) => identical(candidate, entry));
+
+  Future<bool> playNext(Song song) async {
+    var scheduled = false;
+    final success = await _command(() async {
+      if (_playlist.length == 0) {
+        await _load([QueueEntry(song)], 0, Duration.zero, from: '');
+      } else {
+        final current = _index;
+        final existing = _indexWhere(
+          (entry) => entry.song.libraryId == song.libraryId,
+        );
+        if (existing == current) return;
+        if (existing < 0) {
+          await _edit(
+            () => _playlist.insert(current + 1, QueueEntry(song).source()),
+          );
+        } else if (existing != current + 1) {
+          // Removing an earlier track shifts the current one left by one.
+          final target = existing < current ? current : current + 1;
+          await _edit(() => _playlist.move(existing, target));
+        }
+      }
+      scheduled = true;
+    });
+    return success && scheduled;
+  }
 
   Future<void> moveUpcoming(QueueEntry entry, QueueEntry target) =>
       _command(() async {
         final from = _positionOf(entry);
         final to = _positionOf(target);
-        if (from <= _index ||
-            to <= _index ||
-            from == to ||
-            entry.manual != target.manual) {
+        if (from <= _index || to <= _index || from == to) {
           return;
         }
         await _edit(() => _playlist.move(from, to));
@@ -252,44 +258,12 @@ class Playback extends BaseAudioHandler with SeekHandler {
     if (index > _index) await _edit(() => _playlist.removeAt(index));
   });
 
-  Future<void> clearAdded() => _command(() async {
-    final start = _index + 1;
-    final end = _afterManual;
-    if (end > start) await _edit(() => _playlist.removeRange(start, end));
-  });
-
   Future<void> playUpcoming(QueueEntry entry) => _command(() async {
     final index = _positionOf(entry);
     if (index <= _index) return;
     await player.seek(Duration.zero, index: index);
     _play();
   });
-
-  // Consume temporary insertions on native auto-advance as well as skips
-  // from the player or system controls. They must not recur on the next loop.
-  void _trackAdvance(int? index) {
-    if (index == null || index == _lastIndex || index >= _playlist.length) {
-      return;
-    }
-    final last = _lastIndex;
-    _lastIndex = index;
-    final wrapped = index == 0 && last == _playlist.length - 1;
-    if (index < last && !wrapped) return;
-    final end = wrapped ? _playlist.length : index;
-    final consumed = [
-      for (var i = last; i < end; i++)
-        if (_entry(i).manual) _entry(i),
-    ];
-    if (consumed.isEmpty) return;
-    _command(() async {
-      for (final entry in consumed.reversed) {
-        final at = _positionOf(entry);
-        if (at < 0 || at == _index) continue;
-        if (at < _lastIndex) _lastIndex--;
-        await _edit(() => _playlist.removeAt(at));
-      }
-    });
-  }
 
   Future<void> refreshDownloads(List<Song> downloads) => _command(() async {
     final entries = _entries;
@@ -308,9 +282,7 @@ class Playback extends BaseAudioHandler with SeekHandler {
         continue;
       }
       updated.add(
-        _sameSong(song, replacement)
-            ? entry
-            : QueueEntry(replacement, manual: entry.manual),
+        _sameSong(song, replacement) ? entry : QueueEntry(replacement),
       );
     }
     if (entries.length == updated.length &&
@@ -327,7 +299,7 @@ class Playback extends BaseAudioHandler with SeekHandler {
       updated,
       index.clamp(0, updated.length - 1),
       removedCurrent ? Duration.zero : player.position,
-      from: origin,
+      from: _origin,
     );
     if (playing) _play();
   });
@@ -391,21 +363,6 @@ class Playback extends BaseAudioHandler with SeekHandler {
   Future<void> skipToPrevious() => _command(() async {
     if (player.position >= const Duration(seconds: 3) || !player.hasPrevious) {
       await player.seek(Duration.zero);
-      return;
-    }
-    // Keep requests immediately after the new current song, even when
-    // "previous" wraps from the first song back to the last one.
-    final current = _index;
-    final end = _afterManual;
-    if (end > current + 1 &&
-        !_entry(current).manual &&
-        !player.shuffleModeEnabled) {
-      final entries = _entries;
-      final added = entries.sublist(current + 1, end);
-      entries.removeRange(current + 1, end);
-      final previous = current == 0 ? entries.length - 1 : current - 1;
-      entries.insertAll(previous + 1, added);
-      await _load(entries, previous, Duration.zero, from: origin);
       return;
     }
     await player.seekToPrevious();

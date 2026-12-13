@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/downloads.dart';
 import '../models/song.dart';
 import '../widgets/song_list.dart';
+import '../settings/library_view.dart';
 
 class DownloadsScreen extends StatelessWidget {
   const DownloadsScreen({
@@ -55,11 +56,12 @@ class DownloadsScreen extends StatelessWidget {
     appBar: AppBar(
       title: const Text('Download'),
       actions: [
-        IconButton(
-          tooltip: 'Impostazioni',
-          icon: const Icon(Icons.settings_outlined),
-          onPressed: onOpenSettings,
-        ),
+        if (LibraryLayout.of(context)?.sidebar != true)
+          IconButton(
+            tooltip: 'Impostazioni',
+            icon: const Icon(Icons.settings_outlined),
+            onPressed: onOpenSettings,
+          ),
       ],
     ),
     body: ListenableBuilder(

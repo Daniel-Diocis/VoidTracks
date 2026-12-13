@@ -8,7 +8,8 @@ import '../models/song.dart';
 import 'artwork.dart';
 
 class PlaylistCover extends StatelessWidget {
-  const PlaylistCover(this.playlist, {super.key});
+  const PlaylistCover(this.playlist, {super.key, this.size = 48});
+  final double size;
   final Playlist playlist;
 
   @override
@@ -18,7 +19,7 @@ class PlaylistCover extends StatelessWidget {
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: SizedBox.square(
-        dimension: 48,
+        dimension: size,
         child:
             bytes == null
                 ? ColoredBox(

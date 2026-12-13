@@ -20,53 +20,56 @@ class QueueButton extends StatelessWidget {
     icon: const Icon(Icons.queue_music_rounded),
     color: color,
     tooltip: 'Apri coda',
-    onPressed: () {
-      final panel = _QueuePanel(playback);
-      if (useSidePanel(context)) {
-        showGeneralDialog<void>(
-          context: context,
-          barrierDismissible: true,
-          barrierLabel:
-              MaterialLocalizations.of(context).modalBarrierDismissLabel,
-          transitionDuration: const Duration(milliseconds: 220),
-          transitionBuilder:
-              (_, animation, __, child) => SlideTransition(
-                position: Tween(
-                  begin: const Offset(1, 0),
-                  end: Offset.zero,
-                ).animate(
-                  animation.drive(CurveTween(curve: Curves.easeOutCubic)),
-                ),
-                child: child,
-              ),
-          pageBuilder:
-              (_, __, ___) => Align(
-                alignment: Alignment.centerRight,
-                child: SizedBox(
-                  width: 400,
-                  child: Material(child: SafeArea(child: panel)),
-                ),
-              ),
-        );
-      } else {
-        showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          showDragHandle: true,
-          builder:
-              (_) => FractionallySizedBox(
-                heightFactor: .84,
-                child: SafeArea(top: false, child: panel),
-              ),
-        );
-      }
-    },
+    onPressed: () => show(context, playback),
   );
+
+  static void show(BuildContext context, Playback playback) {
+    final panel = QueuePanel(playback);
+    if (useSidePanel(context)) {
+      showGeneralDialog<void>(
+        context: context,
+        barrierDismissible: true,
+        barrierLabel:
+            MaterialLocalizations.of(context).modalBarrierDismissLabel,
+        transitionDuration: const Duration(milliseconds: 220),
+        transitionBuilder:
+            (_, animation, __, child) => SlideTransition(
+              position: Tween(
+                begin: const Offset(1, 0),
+                end: Offset.zero,
+              ).animate(
+                animation.drive(CurveTween(curve: Curves.easeOutCubic)),
+              ),
+              child: child,
+            ),
+        pageBuilder:
+            (_, __, ___) => Align(
+              alignment: Alignment.centerRight,
+              child: SizedBox(
+                width: 400,
+                child: Material(child: SafeArea(child: panel)),
+              ),
+            ),
+      );
+    } else {
+      showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder:
+            (_) => FractionallySizedBox(
+              heightFactor: .84,
+              child: SafeArea(top: false, child: panel),
+            ),
+      );
+    }
+  }
 }
 
-class _QueuePanel extends StatelessWidget {
-  const _QueuePanel(this.playback);
+class QueuePanel extends StatelessWidget {
+  const QueuePanel(this.playback, {super.key, this.onClose});
+  final VoidCallback? onClose;
   final Playback playback;
 
   @override
@@ -81,7 +84,7 @@ class _QueuePanel extends StatelessWidget {
               Expanded(
                 child: Text('Coda', style: theme.textTheme.headlineSmall),
               ),
-              const CloseButton(),
+              CloseButton(onPressed: onClose),
             ],
           ),
         ),
@@ -100,65 +103,100 @@ class _QueuePanel extends StatelessWidget {
                       .skip(state.currentIndex + 1)
                       .map((source) => source.tag as QueueEntry)
                       .toList();
-              final added =
-                  upcoming.takeWhile((entry) => entry.manual).toList();
-              final remaining = upcoming.sublist(added.length);
               return CustomScrollView(
+                primary: false,
                 slivers: [
-                  SliverToBoxAdapter(
-                    child: ColoredBox(
-                      color: theme.colorScheme.secondaryContainer,
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
-                        leading: Artwork(current.artUri, size: 52),
-                        title: Text(
-                          'In riproduzione',
-                          style: theme.textTheme.labelMedium,
-                        ),
-                        subtitle: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  if (onClose != null)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 0, 18, 14),
+                        child: Column(
                           children: [
+                            Artwork(
+                              current.artUri,
+                              size: (MediaQuery.sizeOf(context).height * .21)
+                                  .clamp(110.0, 210.0),
+                            ),
+                            const SizedBox(height: 14),
                             Text(
                               current.title,
+                              style: theme.textTheme.titleMedium,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium,
                             ),
                             Text(
                               current.song.artist,
+                              style: theme.textTheme.bodySmall,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
-                        trailing: StreamBuilder<bool>(
-                          stream: playback.player.playingStream,
-                          initialData: playback.player.playing,
-                          builder: (_, snapshot) {
-                            final playing = snapshot.data == true;
-                            return IconButton.filled(
-                              tooltip: playing ? 'Pausa' : 'Riproduci',
-                              onPressed: playback.toggle,
-                              icon: Icon(
-                                playing
-                                    ? Icons.pause_rounded
-                                    : Icons.play_arrow_rounded,
+                      ),
+                    )
+                  else
+                    SliverToBoxAdapter(
+                      child: ColoredBox(
+                        color: theme.colorScheme.secondaryContainer,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            20,
+                            8,
+                            12,
+                            8,
+                          ),
+                          leading: Artwork(current.artUri, size: 52),
+                          title: Text(
+                            'In riproduzione',
+                            style: theme.textTheme.labelMedium,
+                          ),
+                          subtitle: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                current.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleMedium,
                               ),
-                            );
-                          },
+                              Text(
+                                current.song.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                          trailing: StreamBuilder<bool>(
+                            stream: playback.player.playingStream,
+                            initialData: playback.player.playing,
+                            builder: (_, snapshot) {
+                              final playing = snapshot.data == true;
+                              return IconButton.filled(
+                                tooltip: playing ? 'Pausa' : 'Riproduci',
+                                onPressed: playback.toggle,
+                                icon: Icon(
+                                  playing
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                ),
+                              );
+                            },
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  if (added.isNotEmpty) ...[
-                    _heading(context, 'Aggiunti da te', clear: true),
-                    _tracks(context, added),
-                  ],
-                  if (remaining.isNotEmpty) ...[
-                    _heading(context, 'A seguire ${playback.origin}'),
-                    _tracks(context, remaining),
-                  ],
-                  if (upcoming.isEmpty)
+                  if (upcoming.isNotEmpty) ...[
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 14, 12, 6),
+                        child: Text(
+                          'A seguire',
+                          style: theme.textTheme.titleSmall,
+                        ),
+                      ),
+                    ),
+                    _tracks(context, upcoming),
+                  ] else
                     const SliverToBoxAdapter(
                       child: Padding(
                         padding: EdgeInsets.all(24),
@@ -176,31 +214,8 @@ class _QueuePanel extends StatelessWidget {
     );
   }
 
-  Widget _heading(BuildContext context, String title, {bool clear = false}) =>
-      SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 12, 6),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
-              ),
-              if (clear)
-                TextButton(
-                  onPressed: playback.clearAdded,
-                  child: const Text('Svuota'),
-                ),
-            ],
-          ),
-        ),
-      );
-
   Widget _tracks(BuildContext context, List<QueueEntry> entries) =>
       SliverReorderableList(
-        key: ValueKey(entries.first.manual),
         itemCount: entries.length,
         // The dragged ListTile leaves the panel's Material for the overlay.
         proxyDecorator:
