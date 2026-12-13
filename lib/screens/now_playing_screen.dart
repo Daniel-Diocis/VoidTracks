@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import '../playback/playback.dart';
 import '../widgets/artwork.dart';
 import '../widgets/cover_color.dart';
+import '../widgets/playback_queue.dart';
 import '../widgets/player_controls.dart';
 
 class NowPlayingScreen extends StatefulWidget {
@@ -179,7 +180,7 @@ class _TrackViewState extends State<_TrackView> {
               420.0,
               math.min(space.maxWidth * .42, space.maxHeight * .80),
             )
-            : math.min(width, math.max(170.0, space.maxHeight * .56));
+            : math.min(width, math.max(170.0, space.maxHeight - 360));
     final cover = Artwork(widget.item.artUri, size: coverSize);
     final controls = _controls(context);
     return SingleChildScrollView(
@@ -260,6 +261,10 @@ class _TrackViewState extends State<_TrackView> {
             style: IconButton.styleFrom(foregroundColor: Colors.white),
           ),
           child: PlayerButtons(widget.playback, expanded: true),
+        ),
+        Align(
+          alignment: Alignment.centerRight,
+          child: QueueButton(widget.playback, color: Colors.white),
         ),
       ],
     );

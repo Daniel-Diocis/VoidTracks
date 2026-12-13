@@ -4,8 +4,11 @@ import '../data/downloads.dart';
 import '../data/playlists.dart';
 import '../models/playlist.dart';
 import '../models/song.dart';
+import '../playback/playback.dart';
 import 'artwork.dart';
 import 'playlist_dialogs.dart';
+
+enum _Action { next, enqueue, save }
 
 Future<void> showSongMenu(
   BuildContext context,
@@ -14,8 +17,9 @@ Future<void> showSongMenu(
   required PlaylistLibrary library,
   required Downloads downloads,
   required Song? cloudSong,
+  required Playback playback,
 }) async {
-  final save = await showModalBottomSheet<bool>(
+  final action = await showModalBottomSheet<_Action>(
     context: context,
     useSafeArea: true,
     showDragHandle: true,
@@ -29,9 +33,26 @@ Future<void> showSongMenu(
           cloudSong: cloudSong,
         ),
   );
-  if (save == true && context.mounted) {
+  if (action == null || !context.mounted) return;
+  if (action == _Action.save) {
     await addSongToPlaylist(context, song, playlists, library);
+    return;
   }
+  final next = action == _Action.next;
+  final added = await playback.enqueue(song, next: next);
+  if (!context.mounted || !added) return;
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(
+          next
+              ? 'Prossimo brano: ${song.title}'
+              : '«${song.title}» aggiunto alla coda',
+        ),
+        duration: const Duration(seconds: 2),
+      ),
+    );
 }
 
 class _SongMenu extends StatefulWidget {
@@ -128,9 +149,19 @@ class _SongMenuState extends State<_SongMenu> {
             ),
             const Divider(),
             ListTile(
+              leading: const Icon(Icons.playlist_play),
+              title: const Text('Riproduci dopo'),
+              onTap: () => Navigator.pop(context, _Action.next),
+            ),
+            ListTile(
+              leading: const Icon(Icons.add_to_queue),
+              title: const Text('Aggiungi alla coda'),
+              onTap: () => Navigator.pop(context, _Action.enqueue),
+            ),
+            ListTile(
               leading: const Icon(Icons.playlist_add),
               title: const Text('Salva in una playlist'),
-              onTap: () => Navigator.pop(context, true),
+              onTap: () => Navigator.pop(context, _Action.save),
             ),
             ListenableBuilder(
               listenable: widget.downloads,

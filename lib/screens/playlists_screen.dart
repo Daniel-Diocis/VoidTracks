@@ -14,12 +14,14 @@ class PlaylistsScreen extends StatefulWidget {
     required this.store,
     required this.library,
     required this.onSelect,
+    required this.onSongMenu,
     required this.active,
     this.currentId,
   });
   final Playlists store;
   final PlaylistLibrary library;
-  final void Function(List<Song>, Song) onSelect;
+  final void Function(List<Song>, Song, String) onSelect;
+  final ValueChanged<Song> onSongMenu;
   final bool active;
   final String? currentId;
 
@@ -241,13 +243,31 @@ class _PlaylistsScreenState extends State<PlaylistsScreen> {
             title: Text(song?.title ?? entry.title),
             subtitle: Text(song?.artist ?? '${entry.artist} · Non disponibile'),
             selected: song != null && song.id == widget.currentId,
-            onTap: song == null ? null : () => widget.onSelect(queue, song),
-            trailing: ReorderableDragStartListener(
-              index: i,
-              child: const Tooltip(
-                message: 'Trascina per riordinare',
-                child: SizedBox.square(dimension: 48, child: Icon(Icons.menu)),
-              ),
+            onTap:
+                song == null
+                    ? null
+                    : () => widget.onSelect(queue, song, playlist.name),
+            onLongPress: song == null ? null : () => widget.onSongMenu(song),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (song != null)
+                  IconButton(
+                    tooltip: 'Opzioni brano',
+                    icon: const Icon(Icons.more_vert),
+                    onPressed: () => widget.onSongMenu(song),
+                  ),
+                ReorderableDragStartListener(
+                  index: i,
+                  child: const Tooltip(
+                    message: 'Trascina per riordinare',
+                    child: SizedBox.square(
+                      dimension: 48,
+                      child: Icon(Icons.menu),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );

@@ -4,6 +4,7 @@ import 'package:just_audio/just_audio.dart';
 
 import '../playback/playback.dart';
 import 'artwork.dart';
+import 'playback_queue.dart';
 
 class CurrentItem extends StatelessWidget {
   const CurrentItem(this.playback, this.builder, {super.key});
@@ -123,7 +124,18 @@ class MiniPlayer extends StatelessWidget {
                 data: IconButtonThemeData(
                   style: IconButton.styleFrom(foregroundColor: ink),
                 ),
-                child: PlayerButtons(playback),
+                child: LayoutBuilder(
+                  builder:
+                      (context, space) => Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          PlayerButtons(playback),
+                          if (space.maxWidth >= 400 &&
+                              QueueButton.useSidePanel(context))
+                            QueueButton(playback),
+                        ],
+                      ),
+                ),
               ),
             ),
           ),

@@ -15,6 +15,8 @@ class _Player extends Fake implements AudioPlayer {
   @override
   bool hasPrevious = true;
   @override
+  int get currentIndex => 0;
+  @override
   Duration get duration => const Duration(minutes: 4);
   @override
   Stream<Duration?> get durationStream => const Stream.empty();

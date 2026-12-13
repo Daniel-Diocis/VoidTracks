@@ -86,6 +86,7 @@ class _VoidTracksAppState extends State<VoidTracksApp> {
       library: _library,
       downloads: widget.downloads,
       cloudSong: cloud,
+      playback: widget.playback,
     );
   }
 
@@ -137,7 +138,12 @@ class _VoidTracksAppState extends State<VoidTracksApp> {
                     ),
                     DownloadsScreen(
                       downloads: widget.downloads,
-                      onSelect: playback.select,
+                      onSelect:
+                          (songs, song) => playback.select(
+                            songs,
+                            song,
+                            from: 'dai Download',
+                          ),
                       onSongMenu: (song) => _songMenu(context, song),
                       onOpenSettings:
                           () => Navigator.of(context).push(
@@ -151,7 +157,10 @@ class _VoidTracksAppState extends State<VoidTracksApp> {
                     PlaylistsScreen(
                       store: widget.playlists,
                       library: _library,
-                      onSelect: playback.select,
+                      onSelect:
+                          (songs, song, name) =>
+                              playback.select(songs, song, from: 'da «$name»'),
+                      onSongMenu: (song) => _songMenu(context, song),
                       active: _tab == 2,
                       currentId: item?.id,
                     ),
